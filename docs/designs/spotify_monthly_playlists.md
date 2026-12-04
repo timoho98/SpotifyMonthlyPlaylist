@@ -1147,7 +1147,13 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
 
 *   **Type / Scope**: Sync planner (pure).
 *   **Proposed Changes**: `plan(liked, records, playlists, playlists_complete,
-    owner_id, tz, now, managed_since, backfill) -> list[MonthPlan]`, where
+    item_counts, owner_id, tz, now, managed_since, backfill) -> list[MonthPlan]`
+    (`item_counts`: real song counts read by ID for the playlists that
+    `needs_item_count(records, playlists, owner_id)` returns, the marked
+    playlists with no record; a missing count is treated as not empty, so a
+    possibly full playlist is never refilled). A marked playlist belongs to its
+    marker's month only and never counts as a name match; months after the
+    current one get no actions. Here `MonthPlan` is
     `MonthPlan` holds the month and its actions in order (a `Sync` action
     carries the desired URI list). Implements the 15 rules of "Engine rules" in order, over the
     union of months with likes, months with records, and months parsed from
