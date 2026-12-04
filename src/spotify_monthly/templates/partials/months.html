@@ -1,0 +1,32 @@
+<div id="months">
+  {% if message %}<p class="message">{{ message }}</p>{% endif %}
+  {% if months %}
+  <table>
+    <thead><tr><th>Month</th><th class="num">Songs</th><th>State</th><th></th></tr></thead>
+    <tbody>
+    {% for m in months %}
+      <tr class="{{ 'row-none' if m.css == 'none' else '' }}">
+        <td class="nowrap">{{ m.name }}</td>
+        <td class="num">{{ m.song_count if m.song_count is not none else "—" }}</td>
+        <td><span class="pill {{ m.css }}">{{ m.state }}</span></td>
+        <td class="actions">
+          {% if m.can_recreate %}
+            <button class="button small" hx-post="/months/{{ m.month }}/recreate"
+              hx-target="#months" hx-swap="outerHTML">Recreate</button>
+          {% elif m.url %}
+            <a href="{{ m.url }}" target="_blank" rel="noopener">Open</a>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if months_hidden %}
+  <button class="button small" hx-get="/months?all=true" hx-target="#months" hx-swap="outerHTML">
+    Show all ({{ months_hidden }} more)
+  </button>
+  {% endif %}
+  {% else %}
+  <p class="muted">No months yet. They appear after the first run.</p>
+  {% endif %}
+</div>

@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="top">
+  <h1>Monthly playlists</h1>
+</header>
+
+{% if banner %}
+<div class="banner" role="alert"><strong>Login failed.</strong> {{ banner }}</div>
+{% endif %}
+
+{# 1. Status bar #}
+{% include "partials/status.html" %}
+
+{# 2. This month #}
+<section class="card" aria-labelledby="this-month">
+  <h2 id="this-month">This month: {{ current_name }}</h2>
+  {% if this_month and this_month.playlist_id %}
+    <div class="stats">
+      <div><span class="big">{{ this_month.song_count if this_month.song_count is not none else this_month_likes }}</span> songs</div>
+      {% if this_month.last_synced_at %}
+      <div>Last synced <strong>{{ this_month.last_synced_at | local }}</strong></div>
+      <div>Last run: <strong>+{{ this_month.last_added or 0 }} added, -{{ this_month.last_removed or 0 }} removed</strong></div>
+      {% endif %}
+      <div><a href="https://open.spotify.com/playlist/{{ this_month.playlist_id }}" target="_blank" rel="noopener">Open in Spotify</a></div>
+    </div>
+  {% elif this_month_likes %}
+    <p class="muted">{{ this_month_likes }} liked songs; the playlist is created on the next run.</p>
+  {% else %}
+    <p class="muted">No liked songs yet this month.</p>
+  {% endif %}
+</section>
+
+{# 3. Chart #}
+<section class="card" aria-labelledby="chart">
+  <h2 id="chart">Likes per month</h2>
+  {{ chart_svg | safe }}
+</section>
+
+{# 4. All monthly playlists #}
+<section class="card" aria-labelledby="all-months">
+  <h2 id="all-months">All monthly playlists</h2>
+  {% include "partials/months.html" %}
+</section>
+
+{# 5. Recently liked #}
+<section class="card" aria-labelledby="recent">
+  <h2 id="recent">Recently liked</h2>
+  {% if recent %}
+  <table>
+    <thead><tr><th>Liked</th><th>Song</th><th>Playlist</th></tr></thead>
+    <tbody>
+    {% for r in recent %}
+      <tr>
+        <td class="nowrap">{{ r.added_at | local }}</td>
+        <td>{{ r.title }}<div class="muted small">{{ r.artists }}</div></td>
+        <td class="nowrap">{{ r.month_name }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Nothing yet. Liked songs appear after the first run.</p>
+  {% endif %}
+</section>
+
+{# 6. Run history #}
+<section class="card" aria-labelledby="runs">
+  <h2 id="runs">Run history</h2>
+  {% if runs %}
+  <table>
+    <thead><tr><th>Started</th><th>Trigger</th><th>Result</th><th>Summary</th></tr></thead>
+    <tbody>
+    {% for run in runs %}
+      <tr>
+        <td class="nowrap">{{ run.started_at | local }}</td>
+        <td>{{ trigger_names.get(run.trigger, run.trigger) }}</td>
+        <td>
+          {% if run.result == "ok" %}<span class="pill good">OK</span>
+          {% elif run.result == "failed" %}<span class="pill bad">Failed</span>
+          {% else %}<span class="pill warn">Running</span>{% endif %}
+        </td>
+        <td>
+          {{ run.summary or "" }}
+          {% if run.result == "failed" %}
+          <details>
+            <summary>Details</summary>
+            <p><strong>{{ run.hint }}</strong></p>
+            <p class="muted small mono">{{ run.error_code }}: {{ run.error_detail }}</p>
+          </details>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No runs yet.</p>
+  {% endif %}
+</section>
+
+{# 7. Backfill #}
+<section class="card" aria-labelledby="backfill-h">
+  <h2 id="backfill-h">Backfill missing months</h2>
+  <p class="muted">Creates a playlist for each past month that has liked songs but no playlist,
+    then locks it. Months that already have a playlist are never touched.</p>
+  {% with preview=None, message=None %}{% include "partials/backfill.html" %}{% endwith %}
+</section>
+
+{# 8. Settings #}
+<section class="card" aria-labelledby="settings-h">
+  <h2 id="settings-h">Settings</h2>
+  {% include "partials/settings.html" %}
+</section>
+{% endblock %}

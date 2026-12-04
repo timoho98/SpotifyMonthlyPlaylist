@@ -1,0 +1,32 @@
+<section id="status" class="card status" aria-live="polite"
+  {% if running %}hx-get="/status?polling=1" hx-trigger="every 3s"{% else %}hx-get="/status" hx-trigger="run-started from:body"{% endif %}
+  hx-swap="outerHTML">
+  <div class="status-row">
+    <div>
+      {% if conn.state == "connected" %}
+        <span class="pill good">Connected</span> as <strong>{{ conn.display_name }}</strong>
+      {% elif conn.state == "reconnect_needed" %}
+        <span class="pill bad">Reconnect needed</span>
+        <a class="button primary" href="/login">Connect</a>
+      {% else %}
+        <span class="pill muted">Not connected</span>
+        <a class="button primary" href="/login">Connect</a>
+      {% endif %}
+    </div>
+    <button class="button" hx-post="/run" hx-target="#status" hx-swap="outerHTML"
+      {% if running or not conn.connected %}disabled{% endif %}>
+      {% if running %}Running…{% else %}Run now{% endif %}
+    </button>
+  </div>
+  <div class="status-row muted small">
+    <div>
+      Last run:
+      {% if last_run %}
+        {{ last_run.started_at | local }},
+        {% if last_run.result == "ok" %}OK{% elif last_run.result == "failed" %}<span class="bad-text">failed</span>{% else %}running{% endif %}
+      {% else %}never{% endif %}
+    </div>
+    <div>Next scheduled run: {% if next_run %}{{ next_run | local }}{% else %}not scheduled{% endif %}</div>
+  </div>
+  {% if message %}<p class="message">{{ message }}</p>{% endif %}
+</section>

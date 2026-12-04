@@ -1,0 +1,15 @@
+<div id="settings">
+  <dl class="settings">
+    <dt>Timezone</dt><dd>{{ settings.tz }}</dd>
+    <dt>Daily run time</dt><dd>{{ settings.run_time }}</dd>
+    <dt>Alerts</dt><dd>{% if settings.alerts_configured %}set{% else %}not set{% endif %}</dd>
+  </dl>
+  <p class="muted small">These are container settings; change them in the Unraid template.</p>
+  <div class="buttons">
+    <button class="button" hx-post="/alerts/test" hx-target="#settings" hx-swap="outerHTML"
+      {% if not settings.alerts_configured %}disabled{% endif %}>Send test alert</button>
+    <button class="button danger" hx-post="/disconnect" hx-target="#status" hx-swap="outerHTML"
+      hx-confirm="Disconnect from Spotify? Scheduled runs stop until you connect again.">Disconnect</button>
+  </div>
+  {% if settings.message %}<p class="message">{{ settings.message }}</p>{% endif %}
+</div>

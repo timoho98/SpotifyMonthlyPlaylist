@@ -1,16 +1,48 @@
-"""Entry point: python -m spotify_monthly
-
-So far this only loads the settings and sets up logging. The store, Spotify
-client, runner, scheduler and web app are wired in here in Phase 5.
-"""
+"""Entry point: python -m spotify_monthly"""
 
 import logging
 import os
 import sys
 
-from .config import load_config
+import httpx
+import uvicorn
+
+from .alerts import Alerts
+from .auth import PendingLogins, TokenProvider, utc_now
+from .config import Config, load_config
 from .errors import ConfigError
 from .logs import setup_logging
+from .runner import Runner
+from .scheduler import Scheduler
+from .spotify import SpotifyAccounts, SpotifyClient
+from .store import Store
+from .web import Services, create_app
+
+log = logging.getLogger("spotify_monthly")
+
+
+def build(config: Config) -> Services:
+    http = httpx.AsyncClient(timeout=httpx.Timeout(20.0))
+    store = Store(config.db_path)
+    accounts = SpotifyAccounts(http, config.client_id, config.client_secret)
+    tokens = TokenProvider(store, accounts, utc_now)
+    client = SpotifyClient(http, tokens)
+    alerts = Alerts(config.apprise_url)
+    runner = Runner(store, client, tokens, alerts, config, utc_now)
+    scheduler = Scheduler(config, store, runner, utc_now)
+    return Services(
+        config=config,
+        store=store,
+        runner=runner,
+        scheduler=scheduler,
+        alerts=alerts,
+        pending=PendingLogins(utc_now),
+        accounts=accounts,
+        client=client,
+        tokens=tokens,
+        clock=utc_now,
+        on_close=[http.aclose],
+    )
 
 
 def main() -> int:
@@ -20,11 +52,13 @@ def main() -> int:
         print("Settings problem:", *e.problems, sep="\n  - ", file=sys.stderr)
         return 1
     setup_logging(config.log_level)
-    logging.getLogger("spotify_monthly").info(
-        "Settings loaded: owner=%s tz=%s run_time=%02d:%02d base_url=%s",
+    log.info(
+        "Starting: owner=%s tz=%s run_time=%02d:%02d base_url=%s",
         config.owner_id, config.tz.key, config.run_hour, config.run_minute, config.base_url,
     )  # fmt: skip
-    logging.getLogger("spotify_monthly").warning("The web app is not built yet.")
+    app = create_app(build(config))
+    # No access log: the login callback URL carries Spotify's one-time code.
+    uvicorn.run(app, host="0.0.0.0", port=8000, access_log=False, log_config=None)
     return 0
 
 

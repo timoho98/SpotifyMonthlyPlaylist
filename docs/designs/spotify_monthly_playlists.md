@@ -1278,7 +1278,15 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
     | `POST /alerts/test` | `partials/settings.html` (target `#settings`) |
     | `POST /disconnect` | `partials/status.html` (target `#status`) |
     | `GET /status` | `partials/status.html`, polled every 3 seconds only while a run is in progress |
+    | `GET /months?all=true` | `partials/months.html` with every month ("Show all") |
     | `GET /healthz` | 200 or 503 with a one-word body, per "Connection states" |
+
+    When a polled `/status` sees the run has finished, it answers with
+    `HX-Refresh: true`, so the whole page reloads with the new results. A
+    successful Recreate sends `HX-Trigger: run-started`, which makes the status
+    bar start polling. The data for the page is assembled in `views.py`
+    (database reads only), so the routes stay thin. uvicorn's access log is
+    off: the login callback URL carries Spotify's one-time code.
 
 #### 29. `src/spotify_monthly/templates/base.html` and `dashboard.html` (Create)
 
@@ -1321,8 +1329,9 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
     items; can be told to fail any call with 401, 403, 429 or 5xx, to omit a
     playlist from `my_playlists`, or to stop after `create_playlist` as if the
     process died); `FakeClock` (settable `now`). Fixtures: a temporary store,
-    config with `TZ=America/Los_Angeles`, a runner wired to the fakes, and a
-    FastAPI `TestClient` that sends `Origin: BASE_URL`.
+    config with `TZ=America/Los_Angeles`, a runner wired to the fakes, and an
+    `httpx.AsyncClient` on `ASGITransport` that sends `Origin: BASE_URL` (used
+    instead of `TestClient`, so the app and the tests share one event loop).
 
 #### 35. `tests/test_months.py` (Create)
 
