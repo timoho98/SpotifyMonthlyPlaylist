@@ -375,6 +375,22 @@ class Store:
 
         await self._run(go)
 
+    async def close_interrupted_runs(self, now: datetime) -> int:
+        """Marks runs left unfinished by a crash or restart as failed. Returns how many."""
+
+        def go():
+            with self._conn:
+                cur = self._conn.execute(
+                    "UPDATE runs SET finished_at=?, result='failed', error_code='interrupted', "
+                    "error_detail='The app stopped before this run finished.', "
+                    "hint='The app was restarted during this run. The next run finishes "
+                    "the work.' WHERE result IS NULL",
+                    (_ts(now),),
+                )
+            return cur.rowcount
+
+        return await self._run(go)
+
     async def recent_runs(self, limit: int = 30) -> list[RunRow]:
         def go():
             rows = self._conn.execute(

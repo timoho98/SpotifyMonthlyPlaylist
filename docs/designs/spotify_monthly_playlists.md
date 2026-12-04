@@ -494,8 +494,9 @@ files. A run with no changes records `No changes`.
 
 Backfill is a normal run with the backfill flag set.
 
-*   **Preview** (`POST /backfill/preview`): a dry run of the plan with the flag.
-    It lists the months that would be created, with song counts. No Spotify
+*   **Preview** (`POST /backfill/preview`): a dry run of the plan with the flag,
+    on freshly read likes and playlists (Spotify reads only; no run is
+    recorded). It lists the months that would be created, with song counts. No Spotify
     writes.
 *   **Create** (`POST /backfill/create`): a run with trigger `backfill` and the
     flag set. Each month is created, saved, filled and locked before the next
@@ -1218,6 +1219,16 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
         the result to `alerts`.
     *   `recreate(month)`: refuses unless the month is Deleted; deletes the
         record, then calls `start("manual")`.
+    *   `preview()`: the backfill preview (Spotify reads only).
+    *   An adopted playlist is `created_by_app` only if it carries the month's
+        marker; a hand-made playlist adopted by rule 11 is not.
+    *   Logging setup and the run-ID context variable live in `logs.py`, so the
+        runner does not import the entry point.
+
+    The scheduler's startup step first calls `store.close_interrupted_runs()`,
+    which marks runs left unfinished by a crash or restart as failed with the
+    code `interrupted` and the hint "The app was restarted during this run.
+    The next run finishes the work."
 
 #### 25. `src/spotify_monthly/scheduler.py` (Create)
 

@@ -19,6 +19,23 @@ FAILURES = {
 }
 
 
+class FakeAccounts:
+    """Stand-in for SpotifyAccounts. Set refresh_error to make refreshes fail."""
+
+    def __init__(self):
+        self.refresh_error: Exception | None = None
+        self.refreshes = 0
+
+    async def refresh(self, refresh_token: str) -> dict:
+        self.refreshes += 1
+        if self.refresh_error is not None:
+            raise self.refresh_error
+        return {"access_token": "access", "expires_in": 3600}
+
+    async def exchange_code(self, code: str, redirect_uri: str) -> dict:
+        return {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600}
+
+
 class SimulatedCrash(BaseException):
     """Stands in for the process dying. BaseException, so app code cannot catch it."""
 
