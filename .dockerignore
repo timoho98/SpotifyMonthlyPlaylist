@@ -1,0 +1,17 @@
+.env
+*.db
+*.db-journal
+config/
+spike/
+docs/
+tests/
+.git/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+concepts_brief.md
+design_draft.md
+*_report.md

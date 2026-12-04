@@ -4,6 +4,14 @@ __pycache__/
 spike/playlists.json
 spike/check_results.json
 spike/visibility_results.json
+.venv/
+config/
+*.db
+*.db-journal
+.coverage
+htmlcov/
+.pytest_cache/
+.ruff_cache/
 
 # Design drafting and review artifacts (only docs/designs/ is published)
 concepts_brief.md

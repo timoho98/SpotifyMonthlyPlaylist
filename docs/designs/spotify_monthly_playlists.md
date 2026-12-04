@@ -611,6 +611,7 @@ the credential this check protects.
 | `APPRISE_URL` | no | (off) | Alert destination. Masked in the Unraid template. |
 | `PUID` / `PGID` | no | `99` / `100` | Owner of `/config` files (Unraid's `nobody:users`) |
 | `LOG_LEVEL` | no | `INFO` | Log detail on stdout |
+| `CONFIG_DIR` | no | `/config` | Folder holding `app.db`. Only changed for local runs (for example `./config`). |
 
 ### Build and deployment
 
@@ -923,8 +924,9 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
 #### 6. `.gitattributes` (Create)
 
 *   **Type / Scope**: Repository hygiene.
-*   **Proposed Changes**: `*.sh text eol=lf`, so the entrypoint keeps Unix line
-    endings when checked out on Windows.
+*   **Proposed Changes**: `* text=auto eol=lf` and `*.sh text eol=lf`, so every
+    file (the entrypoint above all) keeps Unix line endings when checked out on
+    Windows.
 
 #### 7. `.env.example` (Create)
 
@@ -1074,8 +1076,9 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
         artists, album)`, `Playlist(id, name, owner_id, description,
         item_count)` (`item_count` from the list: display only, can be stale),
         `MonthRecord(month, playlist_id, state, created_by_app)`, and the action
-        types `Create`, `Adopt(locked: bool)`,
-        `Sync`, `Lock`, `MarkDeleted`, `RecordPreApp`, `Warn`.
+        types `Create`, `Adopt(playlist_id, locked)`, `Sync(uris)` (the desired
+        list travels with the action), `Lock`, `MarkDeleted`,
+        `RecordPreApp(playlist_id)`, `Warn(message)`.
 
 #### 19. `src/spotify_monthly/spotify.py` (Create)
 
@@ -1145,8 +1148,8 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
 *   **Type / Scope**: Sync planner (pure).
 *   **Proposed Changes**: `plan(liked, records, playlists, playlists_complete,
     owner_id, tz, now, managed_since, backfill) -> list[MonthPlan]`, where
-    `MonthPlan` holds the month, its actions in order, and for Sync the desired
-    URI list. Implements the 15 rules of "Engine rules" in order, over the
+    `MonthPlan` holds the month and its actions in order (a `Sync` action
+    carries the desired URI list). Implements the 15 rules of "Engine rules" in order, over the
     union of months with likes, months with records, and months parsed from
     owned playlist names. Rule 2 is skipped when `playlists_complete` is false.
     `preview(...)` calls `plan(..., backfill=True)` and returns
