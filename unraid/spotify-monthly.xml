@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>spotify-monthly</Name>
+  <Repository>ghcr.io/timoho98/spotify-monthly:latest</Repository>
+  <Registry>https://github.com/timoho98/SpotifyMonthlyPlaylist/pkgs/container/spotify-monthly</Registry>
+  <!-- Change to the custom Docker network SWAG is on, so SWAG can reach this container by name. -->
+  <Network>proxynet</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/timoho98/SpotifyMonthlyPlaylist</Support>
+  <Project>https://github.com/timoho98/SpotifyMonthlyPlaylist</Project>
+  <Overview>Keeps one Spotify playlist per month of your liked songs, named like "December '26". Runs once a day; a web page behind SWAG shows status, run history and a backfill tool. Port 8000 is not published: SWAG reaches it on the custom network.</Overview>
+  <Category>MediaApp:Music Tools:</Category>
+  <WebUI>https://spotify.your-domain.example</WebUI>
+  <ExtraParams/>
+  <PostArgs/>
+  <Config Name="App data" Target="/config" Default="/mnt/cache/appdata/spotify-monthly" Mode="rw" Description="Holds app.db (login token and history). Use a cache-pool path such as /mnt/cache/appdata/spotify-monthly: SQLite on /mnt/user can have locking problems." Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/spotify-monthly</Config>
+  <Config Name="Spotify client ID" Target="SPOTIFY_CLIENT_ID" Default="" Mode="" Description="From your app in the Spotify developer dashboard." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Spotify client secret" Target="SPOTIFY_CLIENT_SECRET" Default="" Mode="" Description="From your app in the Spotify developer dashboard." Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Spotify owner ID" Target="SPOTIFY_OWNER_ID" Default="" Mode="" Description="The only Spotify user allowed to log in: the part after /user/ in your profile link (Spotify app: profile, Share, Copy link to profile)." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Base URL" Target="BASE_URL" Default="https://spotify.your-domain.example" Mode="" Description="The address of this page through SWAG, no trailing slash. Add BASE_URL/callback as a redirect URI in the Spotify dashboard." Type="Variable" Display="always" Required="true" Mask="false">https://spotify.your-domain.example</Config>
+  <Config Name="Timezone" Target="TZ" Default="America/Los_Angeles" Mode="" Description="Decides which month a like belongs to, and the run time." Type="Variable" Display="always" Required="false" Mask="false">America/Los_Angeles</Config>
+  <Config Name="Daily run time" Target="RUN_TIME" Default="00:00" Mode="" Description="HH:MM, 24-hour, in the timezone above." Type="Variable" Display="always" Required="false" Mask="false">00:00</Config>
+  <Config Name="Apprise alert URL" Target="APPRISE_URL" Default="" Mode="" Description="Optional. Any Apprise URL (ntfy, Discord, email...). Alerts on failures, reconnect needed, and recovery." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="Owner of the files in /config." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group of the files in /config." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="Log level" Target="LOG_LEVEL" Default="INFO" Mode="" Description="DEBUG, INFO, WARNING or ERROR." Type="Variable" Display="advanced" Required="false" Mask="false">INFO</Config>
+</Container>

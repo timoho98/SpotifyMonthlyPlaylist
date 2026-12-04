@@ -1003,8 +1003,9 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
     `ghcr.io/<github-user>/spotify-monthly:latest`; network set to
     the SWAG custom network name (placeholder for the owner); port 8000 not
     published to the host (SWAG reaches it on the custom network); path
-    `/config` → `/mnt/user/appdata/spotify-monthly` (the README recommends a
-    cache-pool path); every variable from the Settings table, with
+    `/config` → `/mnt/cache/appdata/spotify-monthly` (a cache-pool path by
+    default, since SQLite on `/mnt/user` can have locking problems); network
+    placeholder `proxynet`; every variable from the Settings table, with
     `SPOTIFY_CLIENT_SECRET` and `APPRISE_URL` marked `Mask="true"`; WebUI
     `https://spotify.<your-domain>`; overview text.
 
