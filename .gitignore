@@ -1,0 +1,11 @@
+.env
+spike/spike_results.json
+__pycache__/
+spike/playlists.json
+spike/check_results.json
+spike/visibility_results.json
+
+# Design drafting and review artifacts (only docs/designs/ is published)
+concepts_brief.md
+design_draft.md
+*_report.md
