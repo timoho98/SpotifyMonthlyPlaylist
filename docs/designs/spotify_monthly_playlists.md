@@ -270,7 +270,7 @@ None remain. The Phase 0 scripts (`spike/check_items_and_visibility.py` and
 
 ### CUJ 7: A bad image is pushed
 
-*   **Given**: Unraid runs `registry.gitlab.com/<gitlab-user>/spotify-monthly:latest`.
+*   **Given**: Unraid runs `ghcr.io/<github-user>/spotify-monthly:latest`.
     A new commit on `main` breaks the app.
 *   **When**: After updating, the container fails to start, or the run history
     shows new failures.
@@ -619,15 +619,16 @@ the credential this check protects.
     virtual environment with `uv`; starts as root only to fix `/config`
     ownership, then runs as `PUID:PGID`; port 8000; a Docker `HEALTHCHECK`
     calls `/healthz`.
-*   **GitLab CI** on GitLab.com's hosted runners, building with a `docker:dind`
-    service: lint and tests on every push; build, smoke test and push of a
-    commit-SHA tag on every push; `:latest` only from `main` after the smoke
-    test; `:X.Y.Z` from git tags `vX.Y.Z`. (Kaniko, the other common way to
-    build images in CI, was
-    [archived by Google in June 2025](https://thenewstack.io/kaniko-lives-on-chainguard-forks-googles-dumped-tool/).)
-*   **Registry access**: the project and its container registry are public.
-    This is checked with an anonymous `docker pull` from a machine with no
-    GitLab login.
+*   **GitHub Actions** on GitHub's hosted Ubuntu runners, which have Docker
+    built in: lint and tests on every push; build, smoke test and push of a
+    commit-SHA tag to the GitHub Container Registry (GHCR) on every push;
+    `:latest` only from `main` after the smoke test; `:X.Y.Z` from git tags
+    `vX.Y.Z`. The workflow logs in to GHCR with the built-in `GITHUB_TOKEN`, so
+    no personal token is stored.
+*   **Registry access**: the repository and the GHCR package are public (a new
+    GHCR package starts private and is switched to public once, in its package
+    settings). This is checked with an anonymous `docker pull` from a machine
+    with no GitHub login.
 *   **Unraid**: a template XML in the repository, with the container name
     `spotify-monthly`, the settings above, `/config` mapped to an appdata
     folder, and SWAG's custom Docker network.
@@ -741,26 +742,29 @@ an entry says otherwise. Each entry gives the trade-off that decided it.
     endpoints proven by the test scripts is easier to check and to fix after
     the next API change.
 
-### Alternative L: Scheduling with Unraid's User Scripts plugin, or a GitLab scheduled pipeline
+### Alternative L: Scheduling with Unraid's User Scripts plugin, or a scheduled CI workflow
 
-*   **Pros**: User Scripts: no scheduler code in the app. GitLab pipeline: no
+*   **Pros**: User Scripts: no scheduler code in the app. Scheduled workflow: no
     server needed at all.
 *   **Cons**: User Scripts splits the app across the container and the Unraid
-    host, and the page could not show the next run time. A GitLab pipeline in a
-    public project risks leaking the token in public job logs, needs a personal
-    access token to save a new refresh token, and keeps the secret with a third
-    party.
+    host, and the page could not show the next run time. A scheduled workflow in
+    a public repository risks leaking the token in public job logs, needs a
+    personal access token to save a new refresh token, and keeps the secret
+    with a third party.
 *   **Reason for Rejection**: An in-container scheduler keeps scheduling, state
-    and status in one unit. (The GitLab pipeline was rejected during the
+    and status in one unit. (The scheduled pipeline was rejected during the
     brainstorm review, for token exposure.)
 
-### Alternative M: GitHub and GHCR instead of GitLab
+### Alternative M: GitLab CI and GitLab's container registry
 
-*   **Pros**: Widely used; GitHub Actions has many ready-made build steps.
-*   **Cons**: A second account and registry when the owner already uses GitLab.
-*   **Reason for Rejection**: No functional gain over GitLab's built-in registry.
+*   **Pros**: Built-in registry; the owner had planned to use GitLab.
+*   **Cons**: The code is already hosted on GitHub; GitLab would be a second
+    host, and building images there needs a `docker:dind` service.
+*   **Reason for Rejection**: Rejected by author on 2026-12-04, after the code
+    was pushed to GitHub: one host for code, CI and images. (GitLab CI was the
+    original choice.)
 
-### Alternative N: Private GitLab project and registry
+### Alternative N: Private repository and registry
 
 *   **Pros**: The code is not visible to others.
 *   **Cons**: Unraid's Docker tab cannot store registry credentials, and a
@@ -840,8 +844,8 @@ an entry says otherwise. Each entry gives the trade-off that decided it.
 
 ## Detailed Implementation Plan
 
-Python package `spotify_monthly` under `src/`. Placeholders: `<gitlab-user>` is
-the owner's GitLab username or group in lower case; `<your-domain>` is the
+Python package `spotify_monthly` under `src/`. Placeholders: `<github-user>` is
+the owner's GitHub username in lower case (`timoho98`); `<your-domain>` is the
 domain SWAG serves. Paths are relative to the repository root.
 
 ### Phases
@@ -968,34 +972,34 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
     `PUID:PGID`; `chmod 700 /config`; then
     `exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups python -m spotify_monthly`.
 
-#### 11. `.gitlab-ci.yml` (Create)
+#### 11. `.github/workflows/ci.yml` (Create)
 
-*   **Type / Scope**: CI pipeline.
-*   **Proposed Changes**: Stages `test`, `build`, `release`.
-    *   `test` (image `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`):
+*   **Type / Scope**: CI workflow. Runs on every push to any branch and on tags
+    `v*`.
+*   **Proposed Changes**: Two jobs on `ubuntu-latest`.
+    *   `test`: `actions/checkout`; `astral-sh/setup-uv` (pinned version);
         `uv sync --frozen`; `uv run ruff check`; `uv run ruff format --check`;
         `uv run pytest --cov --cov-report=term --cov-fail-under=85`;
         `uv run coverage report --include="src/spotify_monthly/engine.py,src/spotify_monthly/months.py" --fail-under=100`.
-    *   `build` (image `docker:27`, service `docker:27-dind`, variable
-        `DOCKER_TLS_CERTDIR: "/certs"`):
-        `docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"`;
-        fail if a `.env` or any `*.db` file is in the repository checkout;
-        `docker build -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" .`;
+    *   `build` (`needs: test`; `permissions: contents: read, packages: write`):
+        fail if a `.env` or any `*.db` file is in the checkout;
+        `docker/login-action` to `ghcr.io` with `github.actor` and
+        `secrets.GITHUB_TOKEN`; image name
+        `ghcr.io/<github-user>/spotify-monthly` (lower case);
+        `docker build -t <image>:<short SHA> .`;
         smoke test: `docker run -d --name smoke` with dummy values for the
         required variables (`BASE_URL=https://example.invalid`), then for up to
         30 seconds run `docker exec smoke python -c "<the HEALTHCHECK command>"`
         every 2 seconds and fail if it never succeeds (the never-connected
-        state returns 200); `docker rm -f smoke`; push the SHA tag.
-    *   `release:latest` (only on `main`; same image, service and login): pull
-        the SHA tag, tag it `:latest`, push.
-    *   `release:version` (only on tags `v*`; same image, service and login):
-        pull the SHA tag, tag it with the git tag minus the leading `v`, push.
+        state returns 200); `docker rm -f smoke`; push the SHA tag; on `main`
+        also tag and push `:latest`; on a tag `vX.Y.Z` also tag and push
+        `:X.Y.Z`. Nothing is pushed if the smoke test fails.
 
 #### 12. `unraid/spotify-monthly.xml` (Create)
 
 *   **Type / Scope**: Unraid Docker template.
 *   **Proposed Changes**: Container name `spotify-monthly`; repository
-    `registry.gitlab.com/<gitlab-user>/spotify-monthly:latest`; network set to
+    `ghcr.io/<github-user>/spotify-monthly:latest`; network set to
     the SWAG custom network name (placeholder for the owner); port 8000 not
     published to the host (SWAG reaches it on the custom network); path
     `/config` → `/mnt/user/appdata/spotify-monthly` (the README recommends a
@@ -1019,8 +1023,9 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
     *   What the app does.
     *   Spotify app setup: Development Mode, redirect URI `BASE_URL/callback`,
         the owner on the user list, how to find `SPOTIFY_OWNER_ID`.
-    *   GitLab: set the project and its container registry to public; check
-        with an anonymous `docker pull`.
+    *   GitHub: after the first workflow run, set the `spotify-monthly` package
+        to public in its package settings; check with an anonymous
+        `docker pull`.
     *   Unraid: install from the template; map `/config` to a cache-pool path
         such as `/mnt/cache/appdata/spotify-monthly` (SQLite on `/mnt/user` can
         have locking problems).
@@ -1106,8 +1111,15 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
         `{"uris": first 100}`, then `POST` the rest in chunks of 100.
     *   `append_items(id, uris)` → `POST /v1/playlists/{id}/items` in chunks of
         100.
-    *   `exchange_code(code, redirect_uri)` and `refresh(refresh_token)` →
-        `POST https://accounts.spotify.com/api/token` with HTTP Basic auth.
+    *   A separate class `SpotifyAccounts(http, client_id, client_secret)` holds
+        `exchange_code(code, redirect_uri)` and `refresh(refresh_token)` →
+        `POST https://accounts.spotify.com/api/token` with HTTP Basic auth
+        (separate so that `TokenProvider` can refresh without depending on
+        `SpotifyClient`, which depends on `TokenProvider`). `invalid_grant` on
+        refresh raises `AuthRevoked`; on code exchange, `LoginError`;
+        `invalid_client` raises `Forbidden`.
+    *   `me(access_token=None)`: the login callback passes the new access token
+        directly, so nothing is cached until the account is checked.
     *   Retries: on 429, if `Retry-After` is over 120 seconds raise
         `RateLimited` at once, else wait that long; at most 3 attempts. On 5xx
         or network errors, wait 1, 2, then 4 seconds; then raise `SpotifyDown`.
@@ -1424,8 +1436,8 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
         `spike/check_visibility_delay.py` ran; results are recorded in Open
         Questions.
     *   CI smoke test: the built image starts and `/healthz` returns 200.
-    *   Anonymous `docker pull registry.gitlab.com/<gitlab-user>/spotify-monthly:latest`
-        from a machine with no GitLab login succeeds.
+    *   Anonymous `docker pull ghcr.io/<github-user>/spotify-monthly:latest`
+        from a machine with no GitHub login succeeds.
     *   Manual checks on the real account after the first deploy:
         1.  Connect through the SWAG subdomain; the callback works behind basic
             auth. Every playlist listed in the local `spike/playlists.json`
