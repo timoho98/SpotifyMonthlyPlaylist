@@ -50,8 +50,12 @@ jobs:
           echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/spotify-monthly" >> "$GITHUB_OUTPUT"
           echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
+      # No provenance/SBOM attestations: they turn the image into an OCI index,
+      # which Unraid's "check for updates" does not compare correctly.
       - name: Build
-        run: docker build -t "${{ steps.img.outputs.name }}:${{ steps.img.outputs.sha }}" .
+        run: >-
+          docker build --provenance=false --sbom=false
+          -t "${{ steps.img.outputs.name }}:${{ steps.img.outputs.sha }}" .
 
       - name: Smoke test (never-connected state must be healthy)
         run: |
