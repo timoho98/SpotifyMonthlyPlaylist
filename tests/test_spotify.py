@@ -234,6 +234,25 @@ async def test_append_nothing_sends_nothing(client, rec):
     assert rec.requests == []
 
 
+async def test_library_calls_pass_the_playlist_uri_as_a_query(client, rec):
+    rec.add("GET", path("/me/library/contains"), ok([True]))
+    rec.add("DELETE", path("/me/library"), httpx.Response(200))
+    rec.add("PUT", path("/me/library"), httpx.Response(200))
+    assert await client.in_library("abc")
+    await client.remove_from_library("abc")
+    await client.save_to_library("abc")
+    assert [(r.method, r.url.params["uris"]) for r in rec.requests] == [
+        ("GET", "spotify:playlist:abc"),
+        ("DELETE", "spotify:playlist:abc"),
+        ("PUT", "spotify:playlist:abc"),
+    ]
+
+
+async def test_in_library_false(client, rec):
+    rec.add("GET", path("/me/library/contains"), ok([False]))
+    assert not await client.in_library("abc")
+
+
 async def test_no_request_sends_market(client, rec):
     rec.add("GET", path("/me/tracks"), ok({"items": [], "next": None}))
     rec.add("GET", path("/me/playlists"), ok({"items": [], "next": None}))

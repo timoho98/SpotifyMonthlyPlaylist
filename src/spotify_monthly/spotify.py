@@ -211,6 +211,24 @@ class SpotifyClient:
         await self._request("PUT", f"/playlists/{playlist_id}/items", json={"uris": uris[:CHUNK]})
         await self.append_items(playlist_id, uris[CHUNK:])
 
+    # Library (used only by the one-off `readd` command)
+
+    async def in_library(self, playlist_id: str) -> bool:
+        found = await self._request(
+            "GET", "/me/library/contains", params={"uris": f"spotify:playlist:{playlist_id}"}
+        )
+        return bool(found and found[0])
+
+    async def remove_from_library(self, playlist_id: str) -> None:
+        await self._request(
+            "DELETE", "/me/library", params={"uris": f"spotify:playlist:{playlist_id}"}
+        )
+
+    async def save_to_library(self, playlist_id: str) -> None:
+        await self._request(
+            "PUT", "/me/library", params={"uris": f"spotify:playlist:{playlist_id}"}
+        )
+
     async def append_items(self, playlist_id: str, uris: list[str]) -> None:
         for i in range(0, len(uris), CHUNK):
             await self._request(
