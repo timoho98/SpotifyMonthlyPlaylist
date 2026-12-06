@@ -137,9 +137,14 @@ def _month_actions(
 
     # Rules 1-4: the month has a record.
     if record is not None:
-        if record.state != MonthState.OPEN or record.playlist_id is None:
+        if record.playlist_id is None or record.state == MonthState.DELETED:
             return ()  # rule 1
-        if playlists_complete and record.playlist_id not in listed_ids:
+        gone = playlists_complete and record.playlist_id not in listed_ids
+        if record.state == MonthState.LOCKED:
+            # Rule 1b: a locked playlist is never changed, but one the app made is
+            # still watched, so deleting it shows up on the page with Restore.
+            return (MarkDeleted(),) if gone and record.created_by_app else ()  # rule 1b
+        if gone:
             return (MarkDeleted(),)  # rule 2
         if past:
             return (sync(), Lock())  # rule 4

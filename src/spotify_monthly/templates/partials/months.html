@@ -10,9 +10,16 @@
         <td class="num">{{ m.song_count if m.song_count is not none else "—" }}</td>
         <td><span class="pill {{ m.css }}">{{ m.state }}</span></td>
         <td class="actions">
+          {% if m.can_restore %}
+            <button hx-disabled-elt="this" class="button small primary" hx-post="/months/{{ m.month }}/restore"
+              hx-target="#months" hx-swap="outerHTML"
+              title="Add the same playlist back to your library">Restore</button>
+          {% endif %}
           {% if m.can_recreate %}
             <button hx-disabled-elt="this" class="button small" hx-post="/months/{{ m.month }}/recreate"
-              hx-target="#months" hx-swap="outerHTML">Recreate</button>
+              hx-target="#months" hx-swap="outerHTML"
+              hx-confirm="Make a new {{ m.name }} playlist from your current likes? Try Restore first: it brings back the original."
+              >Recreate</button>
           {% elif m.url %}
             <a href="{{ m.url }}" target="_blank" rel="noopener">Open</a>
           {% endif %}

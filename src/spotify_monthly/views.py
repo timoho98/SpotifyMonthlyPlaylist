@@ -43,6 +43,7 @@ class MonthView:
     css: str  # pill style
     url: str | None
     can_recreate: bool
+    can_restore: bool = False
 
 
 def month_views(
@@ -83,7 +84,16 @@ def month_views(
         count = row.song_count if row.song_count is not None else (likes or None)
         url = playlist_url(row.playlist_id) if row.playlist_id else None
         out.append(
-            MonthView(m, month_name(m), count, state, css, url, row.state == MonthState.DELETED)
+            MonthView(
+                m,
+                month_name(m),
+                count,
+                state,
+                css,
+                url,
+                can_recreate=row.state == MonthState.DELETED,
+                can_restore=row.state == MonthState.DELETED and row.playlist_id is not None,
+            )
         )
     return out
 

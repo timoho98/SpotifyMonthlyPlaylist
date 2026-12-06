@@ -140,3 +140,13 @@ class FakeSpotify:
         self._maybe_fail("append_items")
         self.playlists[playlist_id].uris.extend(uris)
         self.calls.append(("append_items", playlist_id, len(uris)))
+
+    async def save_to_library(self, playlist_id: str) -> None:
+        self._maybe_fail("save_to_library")
+        self.calls.append(("save_to_library", playlist_id, None))
+        if playlist_id in self.playlists:  # an unknown ID is accepted and ignored
+            self.hidden.discard(playlist_id)
+
+    async def in_library(self, playlist_id: str) -> bool:
+        self._maybe_fail("in_library")
+        return playlist_id in self.playlists and playlist_id not in self.hidden

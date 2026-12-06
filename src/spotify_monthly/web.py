@@ -27,7 +27,7 @@ from .auth import CONNECT, SIGNIN, PendingLogins, TokenProvider, authorize_url, 
 from .config import Config
 from .errors import AppError, hint_for
 from .months import month_name
-from .runner import Runner, StartResult
+from .runner import RestoreResult, Runner, StartResult
 from .scheduler import Scheduler
 from .session import COOKIE, Sessions
 from .store import Store
@@ -230,6 +230,27 @@ def create_app(s: Services, start_background: bool = True) -> FastAPI:
         ctx["message"] = message
         response = render(request, "partials/months.html", ctx)
         if result is StartResult.STARTED:
+            response.headers["HX-Trigger"] = "run-started"
+        return response
+
+    @app.post("/months/{month}/restore", **post)
+    async def restore(request: Request, month: str):
+        if not MONTH.match(month):
+            raise HTTPException(status_code=404)
+        name = month_name(month)
+        result, hint = await s.runner.restore(month)
+        message = {
+            RestoreResult.RESTORED: f"Restored {name}.",
+            RestoreResult.RESTORED_SYNCING: f"Restored {name}. Syncing it now.",
+            RestoreResult.ALREADY_RUNNING: "A run is in progress. Try again when it finishes.",
+            RestoreResult.REFUSED: f"{name} is not deleted.",
+            RestoreResult.FAILED: f"Could not restore {name}. "
+            + (hint or "Spotify did not add it back; use Recreate to make a new one."),
+        }[result]
+        ctx = await views.months_context(s.store, s.clock(), tz, show_all=False)
+        ctx["message"] = message
+        response = render(request, "partials/months.html", ctx)
+        if result is RestoreResult.RESTORED_SYNCING:
             response.headers["HX-Trigger"] = "run-started"
         return response
 

@@ -78,8 +78,19 @@ def test_rule1_locked_and_deleted_do_nothing(state):
     assert out == {}
 
 
-def test_rule1_locked_month_missing_from_list_is_not_checked():
-    assert run([like("a", 2026, 11)], [rec("2026-11", "p1", MonthState.LOCKED)], []) == {}
+def test_rule1b_locked_app_month_missing_from_list_is_marked_deleted():
+    out = run([like("a", 2026, 11)], [rec("2026-11", "p1", MonthState.LOCKED)], [])
+    assert out == {"2026-11": (MarkDeleted(),)}
+
+
+def test_rule1b_skipped_when_list_incomplete():
+    out = run([like("a", 2026, 11)], [rec("2026-11", "p1", MonthState.LOCKED)], [], complete=False)
+    assert out == {}
+
+
+def test_rule1b_pre_app_playlist_missing_from_list_is_not_watched():
+    records = [rec("2025-01", "p1", MonthState.LOCKED, by_app=False)]
+    assert run([like("a", 2025, 1)], records, []) == {}
 
 
 def test_rule1_pre_app_locked_without_id_does_nothing():

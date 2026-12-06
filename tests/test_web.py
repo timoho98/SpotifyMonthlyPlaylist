@@ -91,7 +91,7 @@ async def env(store, spotify, config, clock):
 @pytest.mark.parametrize("origin", [None, "https://evil.example", "http://spotify.example.com"])
 @pytest.mark.parametrize(
     "path", ["/run", "/backfill/preview", "/backfill/create", "/alerts/test", "/disconnect",
-             "/months/2026-12/recreate"],
+             "/months/2026-12/recreate", "/months/2026-12/restore"],
 )  # fmt: skip
 async def test_post_without_matching_origin_is_refused(env, path, origin):
     async with env.sign_in(env.client(origin)) as c:  # signed in, but cross-site
@@ -166,6 +166,7 @@ async def test_dashboard_states_and_no_secrets(env):
     assert "Made before this app" not in text  # May '25 is row 21, behind "Show all"
     assert "Made before this app" in (await env.http.get("/months?all=true")).text
     assert 'hx-post="/months/2026-10/recreate"' in text
+    assert 'hx-post="/months/2026-10/restore"' in text
     assert "https://open.spotify.com/playlist/pmay" not in text  # beyond the first 10 rows
     assert "Show all" in text
     for secret in ("test-client-secret", "secret-topic", "refresh"):
@@ -281,6 +282,45 @@ async def test_recreate(env):
     assert r.headers["HX-Trigger"] == "run-started"
     await env.runner.wait()
     assert (await env.store.month_rows())["2026-12"].state is MonthState.OPEN
+
+
+async def test_restore_locked_month(env):
+    await env.connect()
+    pid = env.spotify.add_playlist("November '26")
+    env.spotify.hidden.add(pid)
+    await env.store.save_month(
+        MonthRow("2026-11", pid, MonthState.DELETED, True, locked_at=env.clock())
+    )
+    r = await env.http.post("/months/2026-11/restore")
+    assert "Restored November &#39;26." in r.text
+    assert "HX-Trigger" not in r.headers
+    assert (await env.store.month_rows())["2026-11"].state is MonthState.LOCKED
+
+
+async def test_restore_open_month_starts_a_run(env):
+    await env.connect()
+    env.spotify.liked = [like("a", 2026, 12)]
+    pid = env.spotify.add_playlist("December '26")
+    env.spotify.hidden.add(pid)
+    await env.store.save_month(MonthRow("2026-12", pid, MonthState.DELETED, True))
+    r = await env.http.post("/months/2026-12/restore")
+    assert "Syncing it now" in r.text
+    assert r.headers["HX-Trigger"] == "run-started"
+    await env.runner.wait()
+    assert (await env.store.month_rows())["2026-12"].state is MonthState.OPEN
+
+
+async def test_restore_failure_points_to_recreate(env):
+    await env.connect()
+    await env.store.save_month(MonthRow("2026-11", "gone", MonthState.DELETED, True))
+    r = await env.http.post("/months/2026-11/restore")
+    assert "Could not restore November &#39;26." in r.text and "Recreate" in r.text
+
+
+async def test_restore_refused_and_bad_month(env):
+    r = await env.http.post("/months/2026-12/restore")
+    assert "is not deleted" in r.text
+    assert (await env.http.post("/months/2026-13/restore")).status_code == 404
 
 
 async def test_recreate_refused_and_bad_month(env):

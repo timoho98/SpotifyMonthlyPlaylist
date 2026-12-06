@@ -11,7 +11,7 @@ from spotify_monthly.auth import TokenProvider
 from spotify_monthly.errors import AuthRevoked
 from spotify_monthly.models import LikedSong, MonthState
 from spotify_monthly.months import description
-from spotify_monthly.runner import Runner, StartResult
+from spotify_monthly.runner import RestoreResult, Runner, StartResult
 from spotify_monthly.store import MonthRow
 
 from .fakes import FakeAccounts, SimulatedCrash
@@ -242,6 +242,59 @@ async def test_recreate_makes_a_new_playlist(runner, spotify, store):
     assert (await store.month_rows())["2026-12"].state is MonthState.OPEN
 
 
+async def test_deleted_locked_month_is_noticed_and_restored_as_locked(runner, spotify, store):
+    spotify.liked = [like("a", 2026, 11), like("b", 2026, 12)]
+    await runner.run("backfill", backfill=True)
+    (nov,) = find(spotify, "November '26")
+    spotify.hidden.add(nov.id)
+    await runner.run("manual")
+    row = (await store.month_rows())["2026-11"]
+    assert row.state is MonthState.DELETED and row.locked_at is not None
+    assert "November '26: deleted in Spotify" in (await last_run(store)).summary
+
+    spotify.calls.clear()
+    assert await runner.restore("2026-11") == (RestoreResult.RESTORED, None)
+    assert not runner.running  # a locked month needs no run
+    assert (await store.month_rows())["2026-11"].state is MonthState.LOCKED
+    assert nov.id not in spotify.hidden and nov.uris == t("a")
+    assert spotify.calls == [("save_to_library", nov.id, None)]  # same playlist, no rewrite
+    await runner.run("manual")
+    assert (await store.month_rows())["2026-11"].state is MonthState.LOCKED
+
+
+async def test_restore_open_month_goes_back_to_open_and_syncs(runner, spotify, store):
+    spotify.liked = [like("a", 2026, 12)]
+    await runner.run("manual")
+    (dec,) = find(spotify, "December '26")
+    spotify.hidden.add(dec.id)
+    await runner.run("manual")
+    spotify.liked.append(like("b", 2026, 12, 11))
+    assert await runner.restore("2026-12") == (RestoreResult.RESTORED_SYNCING, None)
+    await runner.wait()
+    assert (await store.month_rows())["2026-12"].state is MonthState.OPEN
+    assert find(spotify, "December '26")[0].uris == t("a", "b")
+
+
+async def test_restore_failure_keeps_the_month_deleted(runner, spotify, store):
+    await store.save_month(MonthRow("2026-11", "gone-for-good", MonthState.DELETED, True))
+    result, hint = await runner.restore("2026-11")
+    assert result is RestoreResult.FAILED and hint is None  # Spotify did not add it back
+    spotify.fail["save_to_library"] = 403
+    await store.save_month(MonthRow("2026-10", "p", MonthState.DELETED, True))
+    result, hint = await runner.restore("2026-10")
+    assert result is RestoreResult.FAILED and hint
+    rows = await store.month_rows()
+    assert rows["2026-11"].state is rows["2026-10"].state is MonthState.DELETED
+
+
+async def test_restore_refuses_months_that_are_not_deleted(runner, store):
+    assert await runner.restore("2026-12") == (RestoreResult.REFUSED, None)
+    await store.save_month(MonthRow("2026-11", "p", MonthState.LOCKED, True))
+    assert await runner.restore("2026-11") == (RestoreResult.REFUSED, None)
+    await store.save_month(MonthRow("2026-10", None, MonthState.DELETED, False))
+    assert await runner.restore("2026-10") == (RestoreResult.REFUSED, None)
+
+
 async def test_recreate_refuses_months_that_are_not_deleted(runner, spotify, store):
     assert await runner.recreate("2026-12") is StartResult.REFUSED
     await store.save_month(MonthRow("2026-11", "p", MonthState.LOCKED, True))
@@ -361,6 +414,7 @@ async def test_only_one_run_at_a_time(runner, spotify, store):
     assert runner.start("manual") is StartResult.STARTED
     assert runner.start("manual") is StartResult.ALREADY_RUNNING
     assert await runner.recreate("2026-12") is StartResult.ALREADY_RUNNING
+    assert await runner.restore("2026-12") == (RestoreResult.ALREADY_RUNNING, None)
     assert runner.running
     await runner.wait()
     assert not runner.running

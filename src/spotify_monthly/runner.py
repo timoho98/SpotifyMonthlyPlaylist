@@ -45,6 +45,8 @@ class Spotify(Protocol):
     async def create_playlist(self, name: str, description: str) -> Playlist: ...
     async def replace_items(self, playlist_id: str, uris: list[str]) -> None: ...
     async def append_items(self, playlist_id: str, uris: list[str]) -> None: ...
+    async def save_to_library(self, playlist_id: str) -> None: ...
+    async def in_library(self, playlist_id: str) -> bool: ...
 
 
 class TokenSource(Protocol):
@@ -55,6 +57,14 @@ class StartResult(StrEnum):
     STARTED = "started"
     ALREADY_RUNNING = "already_running"
     REFUSED = "refused"
+
+
+class RestoreResult(StrEnum):
+    RESTORED = "restored"  # back to Locked; nothing to sync
+    RESTORED_SYNCING = "restored_syncing"  # back to Open; a run was started
+    ALREADY_RUNNING = "already_running"
+    REFUSED = "refused"  # not a Deleted month with a playlist ID
+    FAILED = "failed"  # Spotify refused or did not add it back: try Recreate
 
 
 @dataclass
@@ -122,6 +132,35 @@ class Runner:
             return StartResult.REFUSED
         await self._store.delete_month(month)
         return self.start("manual")
+
+    async def restore(self, month: str) -> tuple[RestoreResult, str | None]:
+        """Adds a Deleted month's playlist back to the library by ID (same playlist,
+        same songs). A month that had been locked goes back to Locked; any other
+        goes back to Open and a run starts to sync it. Returns the result and, on
+        FAILED, a hint."""
+        if self.running:
+            return RestoreResult.ALREADY_RUNNING, None
+        async with self._lock:  # no run may start (and re-mark it) halfway through
+            row = (await self._store.month_rows()).get(month)
+            if row is None or row.state != MonthState.DELETED or row.playlist_id is None:
+                return RestoreResult.REFUSED, None
+            try:
+                await self._tokens.get()
+                await self._client.save_to_library(row.playlist_id)
+                back = await self._client.in_library(row.playlist_id)
+            except AppError as e:
+                log.warning("Restore of %s failed: %s (%s)", month, code_for(e), e)
+                return RestoreResult.FAILED, hint_for(e)
+            if not back:
+                log.warning("Restore of %s: Spotify did not add the playlist back", month)
+                return RestoreResult.FAILED, None
+            state = MonthState.LOCKED if row.locked_at is not None else MonthState.OPEN
+            await self._store.save_month(replace(row, state=state))
+            log.info("Restored %s (%s)", month_name(month), state)
+        if state == MonthState.OPEN:
+            self.start("manual")
+            return RestoreResult.RESTORED_SYNCING, None
+        return RestoreResult.RESTORED, None
 
     async def preview(self) -> list[tuple[str, int]]:
         """Backfill preview: the months a backfill would create, with song counts.

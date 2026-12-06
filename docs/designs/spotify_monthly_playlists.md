@@ -417,7 +417,8 @@ name.
 
 | # | Record | Playlists found | Month | Actions |
 | --- | --- | --- | --- | --- |
-| 1 | Locked or Deleted | any | any | none |
+| 1 | Deleted, or no playlist ID | any | any | none |
+| 1b | Locked | any | any | MarkDeleted if the app made it and its ID is not in the list; otherwise none |
 | 2 | Open, ID not in the owner's playlist list | any | any | MarkDeleted |
 | 3 | Open, ID in the list | any | current | Sync |
 | 4 | Open, ID in the list | any | past | Sync, then Lock |
@@ -435,10 +436,19 @@ name.
 
 Notes on the rules:
 
-*   **Rule 2** is the only deletion check. In Spotify, deleting a playlist
+*   **Rules 1b and 2** are the deletion checks. In Spotify, deleting a playlist
     unfollows it; reading or writing it by ID still works, so the playlist list
-    is the reliable signal. Rule 2 runs only when every page of the list was
-    fetched. Locked months are never checked.
+    is the reliable signal. They run only when every page of the list was
+    fetched. Rule 1b watches locked playlists the app made (added 2026-12-05:
+    deleting one used to go unnoticed); a locked playlist is still never
+    written to. Playlists made before this app are not watched.
+*   **Restore** (a button on each Deleted month) adds the same playlist back to
+    the library by ID (`PUT /v1/me/library?uris=spotify:playlist:{id}`), checks
+    it with `GET /v1/me/library/contains`, and sets the record back to Locked if
+    it had been locked, otherwise Open (and starts a run to sync it). Same
+    playlist, same songs. **Recreate** stays as the fallback when Restore fails
+    (the playlist is gone for good): it deletes the record, so the next run
+    creates a new playlist from the current likes.
 *   **Rules 6-9** are crash recovery. The app saves the month record right after
     Spotify confirms the playlist was created and before filling it. A marked
     playlist with no record therefore means either a crash in that small gap

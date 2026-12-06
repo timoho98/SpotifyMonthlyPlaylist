@@ -12,7 +12,10 @@ How it behaves:
 - **Past months are locked** after one final sync once the month ends. A locked
   playlist is never changed again.
 - **Playlists the app did not make are never changed.**
-- **A deleted playlist stays deleted** until you press "Recreate" on the page.
+- **A deleted playlist stays deleted** until you press **Restore** on the page,
+  which adds the same playlist (same songs) back to your library. This covers
+  locked months too. If Restore fails, **Recreate** makes a new playlist from
+  your current likes.
 - **Playlists are public.** Spotify ignores the API's private setting, so make
   one private by hand in the Spotify app if you want; the app keeps syncing it.
 - **Folders are not supported** (the Spotify API has none). Drag playlists into
