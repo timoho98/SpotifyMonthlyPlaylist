@@ -1,19 +1,40 @@
 <div id="backfill">
+
   {% if message %}<p class="message">{{ message }}</p>{% endif %}
+
   {% if preview is none %}
-    <button class="button" hx-post="/backfill/preview" hx-target="#backfill" hx-swap="outerHTML">
+
+    <button hx-disabled-elt="this" class="button" hx-post="/backfill/preview" hx-target="#backfill" hx-swap="outerHTML">
+
       Preview
+
     </button>
+
+    <span class="wait" aria-live="polite">Reading your liked songs, this can take a minute…</span>
+
   {% elif preview %}
+
     <p>{{ preview | length }} month{{ "" if preview | length == 1 else "s" }} would be created:</p>
+
     <ul class="preview">
+
       {% for month, name, count in preview %}
+
       <li>{{ name }} <span class="muted">({{ count }} song{{ "" if count == 1 else "s" }})</span></li>
+
       {% endfor %}
+
     </ul>
-    <button class="button primary" hx-post="/backfill/create" hx-target="#status"
+
+    <button hx-disabled-elt="this" class="button primary" hx-post="/backfill/create" hx-target="#status"
+
       hx-swap="outerHTML">Create {{ preview | length }} playlist{{ "" if preview | length == 1 else "s" }}</button>
+
   {% else %}
+
     <p class="muted">Nothing to backfill: every past month with likes has a playlist.</p>
+
   {% endif %}
+
 </div>
+

@@ -13,7 +13,7 @@
         <a class="button primary" href="/login">Connect</a>
       {% endif %}
     </div>
-    <button class="button" hx-post="/run" hx-target="#status" hx-swap="outerHTML"
+    <button hx-disabled-elt="this" class="button" hx-post="/run" hx-target="#status" hx-swap="outerHTML"
       {% if running or not conn.connected %}disabled{% endif %}>
       {% if running %}Running…{% else %}Run now{% endif %}
     </button>

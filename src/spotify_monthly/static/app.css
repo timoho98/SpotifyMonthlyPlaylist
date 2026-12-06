@@ -123,7 +123,28 @@ tr.row-none td { color: var(--faint); }
 .button.small { padding: 3px 10px; font-size: 0.85rem; margin-top: 8px; }
 .buttons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 
-.htmx-request.button { opacity: 0.6; }
+/* While a button's request is in flight: dimmed, disabled (hx-disabled-elt)
+   and a spinner after its label. */
+.button.htmx-request { opacity: 0.7; cursor: progress; }
+.button.htmx-request::after {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-left: 8px;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .button.htmx-request::after { animation-duration: 2s; }
+}
+.wait { margin-left: 10px; color: var(--muted); font-size: 0.85rem; }
+.wait { visibility: hidden; }
+.button.htmx-request + .wait { visibility: visible; }
 
 details summary { cursor: pointer; color: var(--info); font-size: 0.85rem; }
 details p { margin: 6px 0 0; }
@@ -134,11 +155,26 @@ details p { margin: 6px 0 0; }
 
 .preview { columns: 3 12em; margin: 8px 0 12px; padding-left: 18px; }
 
+.chart-wrap { position: relative; }
 .chart { width: 100%; height: auto; display: block; }
+.chart .slot { cursor: default; outline: none; }
+.chart .hit { fill: transparent; }
 .chart .bar { fill: #3f6f5e; }
 .chart .bar.zero { fill: var(--border); }
 .chart .bar.current { fill: var(--accent); }
-.chart .bar:hover { fill: var(--info); }
+.chart .slot:hover .bar, .chart .slot.active .bar { fill: var(--info); }
+.chart .slot:focus-visible .hit { fill: var(--card-2); }
+.chart-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 6px));
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .chart-axis { stroke: var(--border); }
 .chart-label, .chart-max { fill: var(--muted); font-size: 10px; }
 

@@ -2,7 +2,7 @@
 {% block content %}
 <header class="top">
   <h1>Monthly playlists</h1>
-  <button class="button small" hx-post="/logout">Log out</button>
+  <button hx-disabled-elt="this" class="button small" hx-post="/logout">Log out</button>
 </header>
 
 {% if banner %}

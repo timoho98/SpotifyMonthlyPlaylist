@@ -10,10 +10,18 @@ def test_last_months_crosses_years():
 
 def test_36_bars_with_current_month_highlighted():
     svg = likes_chart_svg({"2026-12": 5, "2026-11": 10, "2024-01": 1}, "2026-12")
-    assert svg.count("<rect") == 36
+    assert len(re.findall(r'class="bar[ "]', svg)) == 36
     assert len(re.findall(r'class="bar current"', svg)) == 1
-    assert "<title>December &#x27;26: 5 songs</title>" in svg
-    assert "<title>January &#x27;24: 1 song</title>" in svg
+
+
+def test_every_month_has_a_focusable_tooltip_with_its_count():
+    svg = likes_chart_svg({"2026-12": 5, "2024-01": 1}, "2026-12")
+    assert svg.count('class="slot" tabindex="0"') == 36
+    assert svg.count('class="hit"') == 36
+    assert 'data-tip="December &#x27;26: 5 songs"' in svg
+    assert 'data-tip="January &#x27;24: 1 song"' in svg
+    assert 'data-tip="November &#x27;26: 0 songs"' in svg
+    assert '<div class="chart-tip" role="status" hidden></div>' in svg
 
 
 def test_zero_months_are_a_thin_baseline():

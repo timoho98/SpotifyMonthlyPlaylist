@@ -11,7 +11,7 @@
         <td><span class="pill {{ m.css }}">{{ m.state }}</span></td>
         <td class="actions">
           {% if m.can_recreate %}
-            <button class="button small" hx-post="/months/{{ m.month }}/recreate"
+            <button hx-disabled-elt="this" class="button small" hx-post="/months/{{ m.month }}/recreate"
               hx-target="#months" hx-swap="outerHTML">Recreate</button>
           {% elif m.url %}
             <a href="{{ m.url }}" target="_blank" rel="noopener">Open</a>
@@ -22,7 +22,7 @@
     </tbody>
   </table>
   {% if months_hidden %}
-  <button class="button small" hx-get="/months?all=true" hx-target="#months" hx-swap="outerHTML">
+  <button hx-disabled-elt="this" class="button small" hx-get="/months?all=true" hx-target="#months" hx-swap="outerHTML">
     Show all ({{ months_hidden }} more)
   </button>
   {% endif %}
