@@ -110,8 +110,7 @@ def login(config, accounts, spotify, store, tokens, clock):
 
 
 async def test_first_login_saves_token_and_managed_since(login, store, accounts, tokens):
-    name = await login()
-    assert name == "Owner"
+    assert await login() == "connect"
     row = await store.get_token()
     assert (row.refresh_token, row.owner_id, row.status) == ("login-refresh", "owner", "connected")
     assert await store.get_meta("managed_since") == "2026-12"  # 15 Dec 20:00 UTC = 12:00 LA
@@ -247,3 +246,41 @@ def test_clock_default_is_utc():
     from spotify_monthly.auth import utc_now
 
     assert utc_now().tzinfo is UTC
+
+
+# Sign-in (page access) versus Connect (playlist access)
+
+
+def test_state_remembers_its_purpose(clock):
+    pending = PendingLogins(clock)
+    assert pending.take(pending.new("signin")) == "signin"
+    assert pending.take(pending.new()) == "connect"
+
+
+def test_signin_url_asks_for_no_scopes(config, clock):
+    pending = PendingLogins(clock)
+    q = {
+        k: v[0]
+        for k, v in parse_qs(urlparse(authorize_url(config, pending, "signin")).query).items()
+    }
+    assert "scope" not in q and "show_dialog" not in q
+    assert pending.take(q["state"]) == "signin"
+
+
+async def test_signin_saves_nothing(login, store, tokens, accounts):
+    assert await login(state=login.pending.new("signin")) == "signin"
+    assert await store.get_token() is None
+    assert await store.get_meta("managed_since") is None
+    with pytest.raises(NotConnected):
+        await tokens.get()
+
+
+async def test_signin_with_the_wrong_account_is_refused(login, spotify):
+    spotify.owner_id = "intruder"
+    with pytest.raises(WrongAccount):
+        await login(state=login.pending.new("signin"))
+
+
+async def test_signin_does_not_need_a_refresh_token(login, accounts):
+    accounts.exchange_result = {"access_token": "a", "expires_in": 3600}
+    assert await login(state=login.pending.new("signin")) == "signin"

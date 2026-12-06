@@ -200,12 +200,12 @@ None remain. The Phase 0 scripts (`spike/check_items_and_visibility.py` and
 
 *   **Given**: The container is running on Unraid with `SPOTIFY_CLIENT_ID`,
     `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_OWNER_ID` and `BASE_URL` set. SWAG serves
-    `BASE_URL` with basic auth. The Spotify app lists `BASE_URL/callback` as a
+    `BASE_URL` over HTTPS. The Spotify app lists `BASE_URL/callback` as a
     redirect URI. No token is stored yet.
-*   **When**: The owner opens the page, passes basic auth, presses "Connect
-    Spotify", and approves access on Spotify.
-*   **Then**: Spotify redirects to `/callback` (this must work behind basic
-    auth; it is a deployment check). The app checks the `state` value,
+*   **When**: The owner opens the page, is sent to Spotify to sign in (see
+    "Page access"), comes back signed in, presses "Connect", and approves
+    playlist access on Spotify.
+*   **Then**: Spotify redirects to `/callback`. The app checks the `state` value,
     exchanges the code for tokens, calls `GET /me`, and confirms the user ID
     equals `SPOTIFY_OWNER_ID`. It stores the refresh token and, because this is
     the first login, records the current month as `managed_since`. The page
@@ -304,7 +304,7 @@ store talks to SQLite. The sync engine is pure: it takes data and the clock in
 and returns a plan, so it can be tested without network or disk.
 
 ```text
-            SWAG (HTTPS + basic auth)
+            SWAG (HTTPS)
                      |
                      v
  +-------------------------------------------+
@@ -568,19 +568,48 @@ headers. Sections, top to bottom:
     "Send test alert", and
     "Disconnect".
 
-Callback failures (Spotify returns `error=access_denied`, an unknown or expired
-`state`, or the wrong account) show the dashboard with a red banner carrying the
-hint, return HTTP 400, and store nothing.
+#### Page access: Sign in with Spotify
 
-Every POST must carry an `Origin` header equal to `BASE_URL`; a missing or
-different `Origin` gets 403. The app sets no cookies, and basic auth in SWAG is
-the credential this check protects.
+The page has no password of its own and SWAG adds none. Instead the owner signs
+in with Spotify (decided 2026-12-05; replaces SWAG basic auth, now Alternative
+Q):
+
+1.  A request without a valid session goes to `/signin`, which sends the
+    browser to Spotify's authorize page with **no scopes**. If the browser is
+    already logged in to Spotify and the app was approved before, Spotify
+    returns at once.
+2.  `/callback` exchanges the code, calls `GET /me`, and accepts only
+    `SPOTIFY_OWNER_ID`. The sign-in token has no scopes and is thrown away: a
+    sign-in never replaces the Connect login that runs use.
+3.  The app sets a session cookie: the owner ID and an expiry 30 days ahead,
+    signed with HMAC-SHA256. `HttpOnly`, `Secure` (when `BASE_URL` is HTTPS),
+    `SameSite=Lax`. The signing key is random, created on first start and kept
+    in `meta.session_secret`, so there is no setting for it. Changing
+    `SPOTIFY_OWNER_ID` ends every session.
+
+Without a session, pages redirect to `/signin`, htmx button presses get 401
+with `HX-Redirect: /signin`, and other POSTs get 401. Open without a session:
+`/healthz` (Docker checks it), `/signin`, `/signed-out`, `/callback` and
+`/static/`. "Connect" (`/login`) needs a session, and asks for the playlist
+scopes. Each login `state` records its purpose (sign-in or connect).
+
+Callback failures (Spotify returns `error=access_denied`, an unknown or expired
+`state`, or the wrong account) return HTTP 400 and store nothing. Without a
+session they show the sign-in page with the hint (never the dashboard); during
+a Connect by a signed-in owner they show the dashboard with a red banner.
+
+Every POST must also carry an `Origin` header equal to `BASE_URL`'s origin; a
+missing or different `Origin` gets 403. With `SameSite=Lax` cookies this blocks
+cross-site button presses.
 
 | Route | Purpose |
 | --- | --- |
 | `GET /` | The dashboard |
-| `GET /login` | Redirect to Spotify's authorize page |
-| `GET /callback` | Finish login, then start a run and redirect to `/` |
+| `GET /signin` | Sign in: redirect to Spotify's authorize page, no scopes (open) |
+| `GET /signed-out` | "You are signed out" page (open) |
+| `POST /logout` | Delete the session cookie |
+| `GET /login` | Connect: redirect to Spotify's authorize page with the playlist scopes |
+| `GET /callback` | Finish a sign-in or a Connect (open); a Connect also starts a run |
 | `POST /run` | Start a manual run in the background |
 | `POST /backfill/preview`, `POST /backfill/create` | Backfill |
 | `POST /months/{month}/recreate` | Remove a Deleted month's record and start a run |
@@ -667,7 +696,7 @@ an entry says otherwise. Each entry gives the trade-off that decided it.
 
 ### Alternative D: Headless container with a one-time `login` command
 
-*   **Pros**: No public subdomain, SWAG entry, basic auth or callback handling.
+*   **Pros**: No public subdomain, SWAG entry, page sign-in or callback handling.
     Login uses the loopback redirect `http://127.0.0.1:8888/callback` through an
     SSH tunnel; status goes to logs and push alerts.
 *   **Cons**: No dashboard, chart, playlist list, Recreate button or "Run
@@ -683,8 +712,10 @@ an entry says otherwise. Each entry gives the trade-off that decided it.
     `127.0.0.1` and the owner must paste that URL into the page. Viewing from
     outside the house needs a VPN.
 *   **Reason for Rejection**: The SWAG subdomain allows a normal HTTPS redirect,
-    which removes the paste step at the cost of a basic-auth-protected public
-    page.
+    which removes the paste step at the cost of a public page protected by a
+    sign-in. (A SWAG `allow`/`deny` rule for the LAN, with no sign-in, was
+    offered again on 2026-12-05 and not chosen: the owner wants access from
+    outside the house without a VPN.)
 
 ### Alternative F: Find playlists by stored ID only, or by name only
 
@@ -792,6 +823,20 @@ an entry says otherwise. Each entry gives the trade-off that decided it.
     effect. The owner accepted public playlists and can change one by hand in
     the Spotify app.
 
+### Alternative Q: SWAG basic auth (or Authelia / Authentik) in front of the page
+
+*   **Pros**: Nothing to build in the app; SWAG blocks every request before it
+    reaches the app, so the app's own code is not exposed to the internet.
+*   **Cons**: A separate password file (`.htpasswd`) to create and a second
+    password to remember; the owner's other SWAG apps each use their own login
+    page instead. SWAG's single-sign-on add-ons (Authelia, Authentik,
+    oauth2-proxy) cannot use Spotify, which offers OAuth but not OpenID
+    Connect.
+*   **Reason for Rejection**: Rejected by author on 2026-12-05 in favour of
+    "Sign in with Spotify" (see "Page access"): one login the owner already
+    has, and it reuses the owner-ID check the Connect flow already needs. Basic
+    auth was the original design.
+
 --------------------------------------------------------------------------------
 
 ## Non-Functional Requirements
@@ -814,7 +859,7 @@ an entry says otherwise. Each entry gives the trade-off that decided it.
 | Risk | Likelihood / impact | Mitigation | Remaining risk |
 | --- | --- | --- | --- |
 | Refresh token stored unencrypted in `/config` | Low / high (full playlist access) | File mode 600 through `umask 077`; never logged; owner can revoke in Spotify account settings | Anyone with root on the Unraid host can read it |
-| Basic auth is the only internet-facing barrier | Low / medium | `SPOTIFY_OWNER_ID` check at login; `Origin` check on every POST; Development Mode allows only listed users | A leaked basic-auth password allows "Run now", Recreate and Disconnect |
+| The page is reachable from the internet, guarded only by "Sign in with Spotify" | Low / medium | Every route but `/healthz`, `/signin`, `/signed-out`, `/callback` and `/static/` needs a signed session; only `SPOTIFY_OWNER_ID` can sign in; `Origin` check and `SameSite=Lax` on every POST; the owner turns on two-factor sign-in for Spotify | Whoever controls the owner's Spotify account (or the session key in `app.db`) can use the page: see liked songs, press "Run now", Backfill, Recreate and Disconnect |
 | Liked Songs change during the fetch, so a song is skipped or counted twice | Very low / low | An open month is corrected by the next run | A month locked by that same run keeps the error |
 | A re-liked song gets a new date | Medium / low | Song moves to the newer month; locked months keep it (expected) | Song appears in two playlists |
 | `/config` is lost | Low / low | Marker re-adopts the app's playlists; reconnect once | Run history is lost |
@@ -1014,9 +1059,23 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
 *   **Type / Scope**: Reverse proxy config, copied by hand into SWAG's
     `nginx/proxy-confs/`.
 *   **Proposed Changes**: Based on SWAG's `_template.subdomain.conf.sample`:
-    `server_name spotify.*;`, `auth_basic` and
-    `auth_basic_user_file /config/nginx/.htpasswd` enabled, upstream app
-    `spotify-monthly`, port 8000, proto `http`.
+    `server_name spotify.*;`, upstream app `spotify-monthly`, port 8000, proto
+    `http`. No basic auth: the app's "Sign in with Spotify" is the page's login.
+
+#### 13b. `src/spotify_monthly/session.py` and `templates/signin.html` (Create)
+
+*   **Type / Scope**: Page access (see "Page access: Sign in with Spotify").
+*   **Proposed Changes**: `Sessions(owner_id, secure)`: `load(store)` creates
+    or reads `meta.session_secret`; `make(now)` returns
+    `<owner_id>.<expiry unix time>.<HMAC-SHA256, base64url>`; `valid(value,
+    now)` checks the signature with `hmac.compare_digest`, the owner ID and the
+    expiry. `web.py` adds a middleware that requires a valid session on every
+    path except the open ones, and the routes `/signin`, `/signed-out` and
+    `POST /logout`. `auth.py`: `PendingLogins` stores each `state` with its
+    purpose (`signin` or `connect`); `authorize_url(..., purpose)` asks for no
+    scopes on a sign-in; `handle_callback` returns the purpose and saves the
+    refresh token only for a connect. Tests: `tests/test_session.py`, plus
+    sign-in cases in `test_auth.py` and `test_web.py`.
 
 #### 14. `README.md` (Create)
 
@@ -1031,7 +1090,7 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
     *   Unraid: install from the template; map `/config` to a cache-pool path
         such as `/mnt/cache/appdata/spotify-monthly` (SQLite on `/mnt/user` can
         have locking problems).
-    *   SWAG: copy the config, create `.htpasswd`, make sure the certificate
+    *   SWAG: copy the config, make sure the certificate
         covers the subdomain.
     *   First login, backfill. Playlists are always public; to hide one, make
         it private in the Spotify app (the app keeps syncing it).
@@ -1460,8 +1519,8 @@ Each phase ends with `uv run ruff check`, `uv run ruff format --check` and
     *   Anonymous `docker pull ghcr.io/<github-user>/spotify-monthly:latest`
         from a machine with no GitHub login succeeds.
     *   Manual checks on the real account after the first deploy:
-        1.  Connect through the SWAG subdomain; the callback works behind basic
-            auth. Every playlist listed in the local `spike/playlists.json`
+        1.  Open the SWAG subdomain: it sends you to Spotify to sign in; then
+            press Connect. Every playlist listed in the local `spike/playlists.json`
             (65 when it was made) shows as "Made before this app", with
             unchanged song counts.
         2.  Like a song, press Run now; it appears in the current month's

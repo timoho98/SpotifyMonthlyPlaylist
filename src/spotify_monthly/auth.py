@@ -27,40 +27,46 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+SIGNIN = "signin"  # sign in to the page: identity only, no Spotify permissions
+CONNECT = "connect"  # give the app playlist access: saves the refresh token
+
+
 class PendingLogins:
-    """`state` values handed to Spotify's login page, valid for 10 minutes, usable once."""
+    """`state` values handed to Spotify's login page, each with its purpose.
+    Valid for 10 minutes, usable once."""
 
     def __init__(self, clock: Clock = utc_now):
         self._clock = clock
-        self._states: dict[str, datetime] = {}
+        self._states: dict[str, tuple[datetime, str]] = {}
 
-    def new(self) -> str:
+    def new(self, purpose: str = CONNECT) -> str:
         now = self._clock()
-        self._states = {s: exp for s, exp in self._states.items() if exp > now}
+        self._states = {s: v for s, v in self._states.items() if v[0] > now}
         state = secrets.token_urlsafe(24)
-        self._states[state] = now + STATE_TTL
+        self._states[state] = (now + STATE_TTL, purpose)
         return state
 
-    def take(self, state: str) -> bool:
-        expires = self._states.pop(state, None)
-        return expires is not None and expires > self._clock()
+    def take(self, state: str) -> str | None:
+        """The state's purpose, or None if unknown, used or expired."""
+        entry = self._states.pop(state, None)
+        if entry is None or entry[0] <= self._clock():
+            return None
+        return entry[1]
 
 
-def authorize_url(config: Config, pending: PendingLogins) -> str:
-    return (
-        AUTHORIZE_URL
-        + "?"
-        + urlencode(
-            {
-                "client_id": config.client_id,
-                "response_type": "code",
-                "redirect_uri": config.redirect_uri,
-                "scope": SCOPES,
-                "state": pending.new(),
-                "show_dialog": "true",  # lets the owner pick the right account
-            }
-        )
-    )
+def authorize_url(config: Config, pending: PendingLogins, purpose: str = CONNECT) -> str:
+    params = {
+        "client_id": config.client_id,
+        "response_type": "code",
+        "redirect_uri": config.redirect_uri,
+        "state": pending.new(purpose),
+    }
+    if purpose == CONNECT:
+        params["scope"] = SCOPES
+        params["show_dialog"] = "true"  # lets the owner pick the right account
+    # A sign-in asks for no scopes: Spotify returns straight away if the browser is
+    # already logged in to Spotify and the app was approved before.
+    return AUTHORIZE_URL + "?" + urlencode(params)
 
 
 @dataclass
@@ -124,29 +130,35 @@ async def handle_callback(
     tokens: TokenProvider,
     clock: Clock = utc_now,
 ) -> str:
-    """Finishes a login from Spotify's redirect. Returns the display name.
+    """Finishes a login from Spotify's redirect. Returns its purpose, SIGNIN or
+    CONNECT. Raises unless the account is SPOTIFY_OWNER_ID.
 
-    Saves nothing unless every check passes."""
+    A sign-in only proves who is at the browser: its token has no scopes and is
+    thrown away. A connect also saves the refresh token the runs use. Nothing
+    is saved unless every check passes."""
     if params.get("error"):
         raise LoginError(f"Spotify returned error={params['error']}")
     state = params.get("state", "")
-    if not state or not pending.take(state):
+    purpose = pending.take(state) if state else None
+    if purpose is None:
         raise LoginError("unknown or expired login state; start the login again")
     code = params.get("code")
     if not code:
         raise LoginError("Spotify sent no login code")
 
     data = await accounts.exchange_code(code, config.redirect_uri)
-    if not data.get("refresh_token"):
-        raise LoginError("Spotify sent no refresh token")
     me = await client.me(access_token=data["access_token"])
     user_id = me.get("id") or ""
     if user_id != config.owner_id:
         raise WrongAccount(got=user_id, expected=config.owner_id)
+    if purpose == SIGNIN:
+        return SIGNIN
 
+    if not data.get("refresh_token"):
+        raise LoginError("Spotify sent no refresh token")
     now = clock()
     display_name = me.get("display_name") or user_id
     await store.save_token(data["refresh_token"], user_id, display_name, now)
     await store.set_meta_if_absent("managed_since", month_key(now, config.tz))
     tokens.set(data["access_token"], int(data.get("expires_in", 3600)))
-    return display_name
+    return CONNECT

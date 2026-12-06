@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card signin">
+  <h1>Monthly playlists</h1>
+  {% if banner %}
+  <div class="banner" role="alert"><strong>Sign-in failed.</strong> {{ banner }}</div>
+  {% endif %}
+  {% if signed_out %}
+  <p>You are signed out.</p>
+  {% else %}
+  <p class="muted">This page is only for the Spotify account that owns it.</p>
+  {% endif %}
+  <a class="button primary" href="/signin">Sign in with Spotify</a>
+</section>
+{% endblock %}

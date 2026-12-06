@@ -40,10 +40,13 @@ The full design is in [docs/designs/spotify_monthly_playlists.md](docs/designs/s
    to SWAG's `/config/nginx/proxy-confs/`.
 2. Make sure your certificate covers the `spotify` subdomain (SWAG's
    `SUBDOMAINS` setting), and that DNS points it at your server.
-3. Create the basic-auth password file if you don't have one:
-   `docker exec -it swag htpasswd -c /config/nginx/.htpasswd <user>`.
-   Basic auth is the page's only login, so keep it on.
-4. Restart SWAG.
+3. Restart SWAG.
+
+No SWAG password is needed. The page has its own **Sign in with Spotify**, and
+only the account set as the owner ID gets in. Anyone else who signs in is
+refused. A sign-in lasts 30 days; **Log out** is at the top of the page. Since
+your Spotify login guards the page, turn on two-factor sign-in for your Spotify
+account.
 
 ### 3. Unraid
 
@@ -60,8 +63,9 @@ The full design is in [docs/designs/spotify_monthly_playlists.md](docs/designs/s
 
 ### 4. First login and backfill
 
-1. Open `https://spotify.<your-domain>` and press **Connect**. Log in with the
-   owner account. A first run starts straight away: it creates this month's
+1. Open `https://spotify.<your-domain>`. It sends you to Spotify to sign in
+   with the owner account, then shows the page. Press **Connect** and approve
+   playlist access. A first run starts straight away: it creates this month's
    playlist and records your existing monthly playlists as "Made before this
    app" (they are never changed).
 2. **Backfill**: press **Preview** to see the past months that have liked songs

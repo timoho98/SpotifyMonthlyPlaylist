@@ -1,8 +1,10 @@
 """FastAPI app: the dashboard, login routes, buttons (htmx POSTs) and /healthz.
 
-The page sits behind SWAG's basic auth. Every POST must carry an Origin header
-equal to BASE_URL's origin (a cross-site request cannot fake it). The app sets
-no cookies and builds every absolute URL from BASE_URL, never from headers.
+Access: "Sign in with Spotify". Every page and button needs a valid session
+cookie, which only SPOTIFY_OWNER_ID can get; only /healthz, /signin,
+/signed-out, /callback and /static/ are open. Every POST must also carry an
+Origin header equal to BASE_URL's origin (a cross-site request cannot fake
+it). Every absolute URL is built from BASE_URL, never from request headers.
 """
 
 import logging
@@ -21,17 +23,19 @@ from fastapi.templating import Jinja2Templates
 
 from . import views
 from .alerts import Alerts
-from .auth import PendingLogins, TokenProvider, authorize_url, handle_callback
+from .auth import CONNECT, SIGNIN, PendingLogins, TokenProvider, authorize_url, handle_callback
 from .config import Config
 from .errors import AppError, hint_for
 from .months import month_name
 from .runner import Runner, StartResult
 from .scheduler import Scheduler
+from .session import COOKIE, Sessions
 from .store import Store
 
 log = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+OPEN_PATHS = {"/healthz", "/signin", "/signed-out", "/callback"}
 
 
 @dataclass
@@ -50,9 +54,12 @@ class Services:
 
 
 def create_app(s: Services, start_background: bool = True) -> FastAPI:
+    sessions = Sessions(s.config.owner_id, secure=s.config.base_url.startswith("https://"))
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await s.store.migrate()  # raises SchemaTooNew: the app refuses to start
+        await sessions.load(s.store)
         if start_background:
             await s.scheduler.start()
         yield
@@ -62,7 +69,36 @@ def create_app(s: Services, start_background: bool = True) -> FastAPI:
         s.store.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.sessions = sessions
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+
+    def signed_in(request: Request) -> bool:
+        return sessions.valid(request.cookies.get(COOKIE), s.clock())
+
+    @app.middleware("http")
+    async def require_session(request: Request, call_next):
+        path = request.url.path
+        if path in OPEN_PATHS or path.startswith("/static/") or signed_in(request):
+            return await call_next(request)
+        if request.headers.get("hx-request"):
+            # An htmx button press after the session ran out: reload into the sign-in.
+            return Response(status_code=401, headers={"HX-Redirect": "/signin"})
+        if request.method == "GET":
+            return RedirectResponse("/signin", status_code=302)
+        return PlainTextResponse("Sign in first", status_code=401)
+
+    def set_session(response: Response) -> Response:
+        response.set_cookie(
+            COOKIE,
+            sessions.make(s.clock()),
+            max_age=sessions.max_age,
+            path="/",
+            httponly=True,
+            secure=sessions.secure,
+            samesite="lax",
+        )
+        return response
+
     templates = Jinja2Templates(directory=HERE / "templates")
     tz = s.config.tz
 
@@ -116,14 +152,29 @@ def create_app(s: Services, start_background: bool = True) -> FastAPI:
     async def index(request: Request):
         return await dashboard(request)
 
+    @app.get("/signin")
+    async def signin():
+        return RedirectResponse(authorize_url(s.config, s.pending, SIGNIN), status_code=302)
+
+    @app.get("/signed-out", response_class=HTMLResponse)
+    async def signed_out(request: Request):
+        return render(request, "signin.html", {"banner": None, "signed_out": True})
+
+    @app.post("/logout", **post)
+    async def logout():
+        response = Response(status_code=204, headers={"HX-Redirect": "/signed-out"})
+        response.delete_cookie(COOKIE, path="/", secure=sessions.secure, httponly=True)
+        return response
+
     @app.get("/login")
     async def login():
-        return RedirectResponse(authorize_url(s.config, s.pending), status_code=302)
+        """Connect: gives the app playlist access (needs a signed-in session)."""
+        return RedirectResponse(authorize_url(s.config, s.pending, CONNECT), status_code=302)
 
     @app.get("/callback", response_class=HTMLResponse)
     async def callback(request: Request):
         try:
-            await handle_callback(
+            purpose = await handle_callback(
                 dict(request.query_params),
                 config=s.config,
                 pending=s.pending,
@@ -135,9 +186,13 @@ def create_app(s: Services, start_background: bool = True) -> FastAPI:
             )
         except AppError as e:
             log.warning("Login failed: %s", e.code)
-            return await dashboard(request, banner=hint_for(e), status=400)
-        s.runner.start("manual")
-        return RedirectResponse("/", status_code=303)
+            if signed_in(request):  # a failed Connect: show the page with the error
+                return await dashboard(request, banner=hint_for(e), status=400)
+            ctx = {"banner": hint_for(e), "signed_out": False}  # never the dashboard
+            return render(request, "signin.html", ctx, status=400)
+        if purpose == CONNECT:
+            s.runner.start("manual")
+        return set_session(RedirectResponse("/", status_code=303))
 
     @app.get("/status", response_class=HTMLResponse)
     async def status(request: Request):
